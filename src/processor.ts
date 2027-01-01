@@ -1,61 +1,28 @@
 import sharp from "sharp";
-import type { OutputOptions, ResizeOptions } from "./types";
+import type { Transform } from "./types";
 
-function normFormat(fmt: string) {
-  const f = fmt.toLowerCase();
-  return f === "jpg" ? "jpeg" : f;
-}
-
-export async function buildPipeline(
-  buffer: Buffer,
-  resize?: ResizeOptions,
-  output?: OutputOptions
-) {
-  const meta = await sharp(buffer).metadata();
-  if (!meta?.format) throw new Error("INVALID_IMAGE");
-
-  const originalFormat = normFormat(meta.format);
-  const finalFormat = normFormat(output?.format || originalFormat); // default: original
-
-  let pipeline = sharp(buffer, { failOn: "error" });
-
-  // resize: faqat width yoki height bo'lsa ham ratio saqlanadi
+export async function render(input: Buffer, config: Transform, maxPixels: number) {
+  const image = sharp(input, { limitInputPixels: maxPixels, failOn: "error" }).rotate();
+  const meta = await image.metadata().catch(() => { throw new Error("INVALID_IMAGE"); });
+  const source = meta.format === "heif" && meta.compression === "av1" ? "avif" : meta.format;
+  if (!["jpeg", "png", "webp", "avif", "gif", "tiff"].includes(source))
+    throw new Error("INVALID_IMAGE");
+  const { resize, output, watermark } = config;
   if (resize?.width || resize?.height) {
-    const fit =
-      resize.fit || (resize.width && resize.height ? "cover" : "inside");
-    const withoutEnlargement =
-      typeof resize.withoutEnlargement === "boolean"
-        ? resize.withoutEnlargement
-        : true;
-
-    pipeline = pipeline.resize({
-      width: resize.width,
-      height: resize.height,
-      fit,
-      position: "centre",
-      withoutEnlargement,
-    });
+    image.resize({ withoutEnlargement: true, ...resize });
   }
-
-  // output options: quality berilmasa sharp default ishlaydi
-  if (finalFormat === "jpeg") {
-    const opt: sharp.JpegOptions = { mozjpeg: true };
-    if (typeof output?.quality === "number") opt.quality = output.quality;
-    pipeline = pipeline.jpeg(opt);
-  } else if (finalFormat === "png") {
-    const opt: sharp.PngOptions = {};
-    if (typeof output?.compressionLevel === "number")
-      opt.compressionLevel = output.compressionLevel;
-    pipeline = pipeline.png(opt);
-  } else if (finalFormat === "webp") {
-    const opt: sharp.WebpOptions = {};
-    if (typeof output?.quality === "number") opt.quality = output.quality;
-    pipeline = pipeline.webp(opt);
-  } else if (finalFormat === "avif") {
-    const opt: sharp.AvifOptions = {};
-    if (typeof output?.quality === "number") opt.quality = output.quality;
-    pipeline = pipeline.avif(opt);
+  if (watermark) image.composite([{ input: watermark.image, gravity: watermark.gravity ?? "southeast" }]);
+  const ext = output?.format ?? source;
+  const quality = output?.quality;
+  switch (ext) {
+    case "jpeg": image.jpeg({ mozjpeg: true, quality }); break;
+    case "png": image.png({ compressionLevel: output?.compressionLevel }); break;
+    case "webp": image.webp({ quality }); break;
+    case "avif": image.avif({ quality }); break;
+    case "gif": image.gif(); break;
+    case "tiff": image.tiff(); break;
+    default: throw new Error("INVALID_IMAGE");
   }
-
-  return { pipeline, finalFormat };
+  const data = await image.toBuffer().catch(() => { throw new Error("INVALID_IMAGE"); });
+  return { data, ext };
 }
