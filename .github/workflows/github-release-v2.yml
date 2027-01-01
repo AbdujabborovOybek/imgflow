@@ -1,0 +1,30 @@
+name: Publish GitHub release v2.0.0
+on:
+  push:
+    branches: [release/github-v2.0.0]
+permissions:
+  contents: write
+jobs:
+  release:
+    if: github.repository == 'AbdujabborovOybek/imgflow'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish the tested merge commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -eu
+          test "$(gh api repos/$GH_REPO/commits/main --jq .sha)" = "9cce077e2b6da392663dfdbecb67bac6592ed73f"
+          gh release create v2.0.0 --target 9cce077e2b6da392663dfdbecb67bac6592ed73f --title "imgflow 2.0.0" --notes-file - <<'NOTES'
+          ## What's new
+          - Generate named thumbnails and position image watermarks. Apply EXIF orientation before resizing.
+          - Use local files, Amazon S3 or Cloudflare R2 with a shared processing API.
+          - Handle Fastify multipart uploads and use Express middleware with NestJS.
+          - Limit file size and decoded pixel count. Reject filename collisions and attempt cleanup after batch failures.
+
+          ## Migration from 1.x
+          Requires Node.js 22 or newer. Choose either `uploadRoot` or `storage`. Paths and filename extensions are validated. Defaults are 10 MiB per file and 40 million input pixels. Review the updated error handling and field naming rules.
+
+          [Examples and migration guide](https://github.com/AbdujabborovOybek/imgflow/blob/v2.0.0/README.md) · [Pull request #3](https://github.com/AbdujabborovOybek/imgflow/pull/3)
+          NOTES
